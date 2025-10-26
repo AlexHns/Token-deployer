@@ -1,0 +1,128 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.19;
+
+/// @title SimpleToken + TokenDeployer (single-file)
+/// @notice A minimal ERC-20 implementation and a factory that deploys tokens.
+/// @dev This file is intentionally single-file to make deployments and auditing simpler.
+
+contract SimpleToken {
+    // --- ERC20 state ---
+    string public name;
+    string public symbol;
+    uint8 public immutable decimals = 18;
+    uint256 public totalSupply;
+
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    // --- Events ---
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    /// @notice Constructor mints `initialSupply` to `initialOwner`.
+    /// @param _name token name
+    /// @param _symbol token symbol
+    /// @param _initialOwner recipient of the initial supply
+    /// @param _initialSupply initial supply in whole tokens (will be scaled by decimals)
+    constructor(
+        string memory _name,
+        string memory _symbol,
+        address _initialOwner,
+        uint256 _initialSupply
+    ) {
+        require(_initialOwner != address(0), "initial owner is zero");
+        name = _name;
+        symbol = _symbol;
+
+        uint256 scaled = _initialSupply * (10 ** uint256(decimals));
+        totalSupply = scaled;
+        balanceOf[_initialOwner] = scaled;
+        emit Transfer(address(0), _initialOwner, scaled);
+    }
+
+    // --- ERC20 standard functions ---
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        _transfer(msg.sender, to, amount);
+        return true;
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        uint256 allowed = allowance[from][msg.sender];
+        require(allowed >= amount, "allowance exceeded");
+        allowance[from][msg.sender] = allowed - amount;
+        _transfer(from, to, amount);
+        return true;
+    }
+
+    // --- Internal helpers ---
+    function _transfer(address from, address to, uint256 amount) internal {
+        require(to != address(0), "transfer to zero");
+        uint256 bal = balanceOf[from];
+        require(bal >= amount, "insufficient balance");
+        balanceOf[from] = bal - amount;
+        balanceOf[to] += amount;
+        emit Transfer(from, to, amount);
+    }
+}
+
+/// @title TokenDeployer
+/// @notice Deploys `SimpleToken` contracts on demand.
+/// @dev Deploys new SimpleToken via `new`; permissions and fees are intentionally minimal.
+contract TokenDeployer {
+    /// @notice Emitted when a token is deployed
+    event TokenDeployed(address indexed token, address indexed owner, string name, string symbol, uint256 initialSupply);
+
+    /// @notice Deploy a single token.
+    /// @param _name Token name
+    /// @param _symbol Token symbol
+    /// @param _initialOwner Address receiving the initial supply
+    /// @param _initialSupply Initial supply in whole tokens (not scaled by decimals)
+    /// @return tokenAddress Deployed token contract address
+    function deployToken(
+        string calldata _name,
+        string calldata _symbol,
+        address _initialOwner,
+        uint256 _initialSupply
+    ) external returns (address tokenAddress) {
+        // Deploy new SimpleToken; constructor mints to _initialOwner
+        SimpleToken token = new SimpleToken(_name, _symbol, _initialOwner, _initialSupply);
+        tokenAddress = address(token);
+
+        emit TokenDeployed(tokenAddress, _initialOwner, _name, _symbol, _initialSupply);
+    }
+
+    /// @notice Deploy two tokens in a single transaction.
+    /// @param nameA name of first token
+    /// @param symbolA symbol of first token
+    /// @param ownerA owner/initial recipient for first token
+    /// @param supplyA initial supply (whole tokens) for first token
+    /// @param nameB name of second token
+    /// @param symbolB symbol of second token
+    /// @param ownerB owner/initial recipient for second token
+    /// @param supplyB initial supply (whole tokens) for second token
+    /// @return tokenA address of first deployed token
+    /// @return tokenB address of second deployed token
+    function deployTwoTokens(
+        string calldata nameA,
+        string calldata symbolA,
+        address ownerA,
+        uint256 supplyA,
+        string calldata nameB,
+        string calldata symbolB,
+        address ownerB,
+        uint256 supplyB
+    ) external returns (address tokenA, address tokenB) {
+        tokenA = address(new SimpleToken(nameA, symbolA, ownerA, supplyA));
+        emit TokenDeployed(tokenA, ownerA, nameA, symbolA, supplyA);
+
+        tokenB = address(new SimpleToken(nameB, symbolB, ownerB, supplyB));
+        emit TokenDeployed(tokenB, ownerB, nameB, symbolB, supplyB);
+    }
+}
