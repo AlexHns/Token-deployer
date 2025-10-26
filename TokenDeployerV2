@@ -1,0 +1,102 @@
+// SPDX-License-Identifier: MIT
+pragma solidity ^0.8.19;
+
+/// @title SimpleToken + TokenDeployer V2 (minor changes)
+/// @notice Minor modifications: changed decimals to 6 and added optional initial mint control.
+
+contract SimpleToken {
+    string public name;
+    string public symbol;
+    uint8 public immutable decimals = 6; // changed from 18
+    uint256 public totalSupply;
+
+    mapping(address => uint256) public balanceOf;
+    mapping(address => mapping(address => uint256)) public allowance;
+
+    event Transfer(address indexed from, address indexed to, uint256 value);
+    event Approval(address indexed owner, address indexed spender, uint256 value);
+
+    /// @notice Constructor optionally mints initial supply.
+    constructor(
+        string memory _name,
+        string memory _symbol,
+        address _initialOwner,
+        uint256 _initialSupply,
+        bool _mint // new param: if false, don't mint anything initially
+    ) {
+        name = _name;
+        symbol = _symbol;
+
+        if (_mint && _initialOwner != address(0)) {
+            uint256 scaled = _initialSupply * (10 ** uint256(decimals));
+            totalSupply = scaled;
+            balanceOf[_initialOwner] = scaled;
+            emit Transfer(address(0), _initialOwner, scaled);
+        }
+    }
+
+    function transfer(address to, uint256 amount) external returns (bool) {
+        _transfer(msg.sender, to, amount);
+        return true;
+    }
+
+    function approve(address spender, uint256 amount) external returns (bool) {
+        allowance[msg.sender][spender] = amount;
+        emit Approval(msg.sender, spender, amount);
+        return true;
+    }
+
+    function transferFrom(address from, address to, uint256 amount) external returns (bool) {
+        uint256 allowed = allowance[from][msg.sender];
+        require(allowed >= amount, "allowance exceeded");
+        allowance[from][msg.sender] = allowed - amount;
+        _transfer(from, to, amount);
+        return true;
+    }
+
+    function _transfer(address from, address to, uint256 amount) internal {
+        require(to != address(0), "transfer to zero");
+        uint256 bal = balanceOf[from];
+        require(bal >= amount, "insufficient balance");
+        balanceOf[from] = bal - amount;
+        balanceOf[to] += amount;
+        emit Transfer(from, to, amount);
+    }
+}
+
+contract TokenDeployer {
+    event TokenDeployed(address indexed token, address indexed owner, string name, string symbol, uint256 initialSupply);
+
+    function deployToken(
+        string calldata _name,
+        string calldata _symbol,
+        address _initialOwner,
+        uint256 _initialSupply,
+        bool _mint
+    ) external returns (address tokenAddress) {
+        SimpleToken token = new SimpleToken(_name, _symbol, _initialOwner, _initialSupply, _mint);
+        tokenAddress = address(token);
+        if (_mint) {
+            emit TokenDeployed(tokenAddress, _initialOwner, _name, _symbol, _initialSupply);
+        }
+    }
+
+    function deployTwoTokens(
+        string calldata nameA,
+        string calldata symbolA,
+        address ownerA,
+        uint256 supplyA,
+        bool mintA,
+        string calldata nameB,
+        string calldata symbolB,
+        address ownerB,
+        uint256 supplyB,
+        bool mintB
+    ) external returns (address tokenA, address tokenB) {
+        tokenA = address(new SimpleToken(nameA, symbolA, ownerA, supplyA, mintA));
+        if (mintA) emit TokenDeployed(tokenA, ownerA, nameA, symbolA, supplyA);
+
+        tokenB = address(new SimpleToken(nameB, symbolB, ownerB, supplyB, mintB));
+        if (mintB) emit TokenDeployed(tokenB, ownerB, nameB, symbolB, supplyB);
+    }
+}
